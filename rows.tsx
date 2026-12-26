@@ -56,6 +56,15 @@ export function RichRow({ item }: { item: Message }) {
   );
 }
 
+/** Rows much taller than `estimatedItemSize`, and a short last row, such as a status line. */
+export function TallRow({ item }: { item: Message }) {
+  return item.index === LAST ? (
+    <SimpleRow item={{ ...item, text: "" }} />
+  ) : (
+    <RichRow item={{ ...item, text: `${item.text} `.repeat(8) }} />
+  );
+}
+
 const styles = StyleSheet.create({
   row: { paddingHorizontal: 16, paddingVertical: 10 },
   header: { flexDirection: "row", alignItems: "center", marginBottom: 6 },

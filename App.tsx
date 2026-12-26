@@ -11,7 +11,7 @@ import { LegendList as V4 } from "list-v4/react-native";
 import { KeyboardAwareLegendList as V4FixKeyboard } from "list-v4-fix/keyboard";
 import { LegendList as V4Fix } from "list-v4-fix/react-native";
 import { type Message, MESSAGES } from "./data";
-import { RichRow, SimpleRow } from "./rows";
+import { RichRow, SimpleRow, TallRow } from "./rows";
 
 type Row = ComponentType<{ item: Message }>;
 
@@ -28,9 +28,9 @@ const COMPOSER_HEIGHT = 90;
 const NO_LIST = "no list (last 8 rows)";
 const MAJOR = process.env.EXPO_PUBLIC_MAJOR ?? "";
 const VERSIONS = [NO_LIST, ...Object.keys(LISTS).filter((name) => name.startsWith(MAJOR))];
-const ROWS: Record<string, Row> = { simple: SimpleRow, rich: RichRow };
+const ROWS: Record<string, Row> = { simple: SimpleRow, rich: RichRow, tall: TallRow };
 
-const HOLD_MS = 1600;
+const HOLD_MS = Number(process.env.EXPO_PUBLIC_HOLD ?? 1600);
 const PAUSE_MS = 500;
 const ROUNDS = Number(process.env.EXPO_PUBLIC_ROUNDS ?? 5);
 
@@ -53,6 +53,7 @@ function Chat({ version, row: RowComponent, kind, onLoad }: ChatProps) {
     keyExtractor: (item: Message) => item.id,
     renderItem: ({ item }: { item: Message }) => <RowComponent item={item} />,
     estimatedItemSize: 150,
+    getItemType: (item: Message) => (item.id === MESSAGES[MESSAGES.length - 1].id ? "last" : "message"),
     initialScrollAtEnd: true,
     onLoad,
   };
@@ -99,7 +100,7 @@ function App() {
   const runAll = useCallback(async () => {
     setLog([]);
     for (const kind of KINDS) {
-      for (const row of Object.keys(ROWS)) {
+      for (const row of process.env.EXPO_PUBLIC_ROWS?.split(",") ?? Object.keys(ROWS)) {
         for (let round = 0; round < ROUNDS; round++) {
           for (const version of VERSIONS) {
             await wait(PAUSE_MS);
