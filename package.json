@@ -6,6 +6,7 @@
     "expo": "~58.1.5",
     "expo-status-bar": "~58.0.6",
     "list-v3": "npm:@legendapp/list@^3.10.0",
+    "list-v3-fix": "file:vendor/legend-list-3.10.0-android-end.tgz",
     "list-v4": "npm:@legendapp/list@^4.0.0-next.11",
     "list-v4-fix": "file:vendor/legend-list-4.0.0-next.11-android-end.tgz",
     "react": "19.3.0",

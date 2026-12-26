@@ -4,6 +4,8 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import { useSharedValue } from "react-native-reanimated";
 import { KeyboardAwareLegendList as V3Keyboard } from "list-v3/keyboard";
 import { LegendList as V3 } from "list-v3/react-native";
+import { KeyboardAwareLegendList as V3FixKeyboard } from "list-v3-fix/keyboard";
+import { LegendList as V3Fix } from "list-v3-fix/react-native";
 import { KeyboardAwareLegendList as V4Keyboard } from "list-v4/keyboard";
 import { LegendList as V4 } from "list-v4/react-native";
 import { KeyboardAwareLegendList as V4FixKeyboard } from "list-v4-fix/keyboard";
@@ -15,6 +17,7 @@ type Row = ComponentType<{ item: Message }>;
 
 const LISTS = {
   "3.10.0": { plain: V3, keyboard: V3Keyboard },
+  "3.10.0 + fix": { plain: V3Fix, keyboard: V3FixKeyboard },
   "4.0.0-next.11": { plain: V4, keyboard: V4Keyboard },
   "4.0.0-next.11 + fix": { plain: V4Fix, keyboard: V4FixKeyboard },
 } as const;
@@ -23,7 +26,8 @@ const KINDS = (process.env.EXPO_PUBLIC_KINDS?.split(",") ?? ["plain", "keyboard"
 const COMPOSER_HEIGHT = 90;
 // Only the last rows in a plain view: what React Native needs to show this screen without a list.
 const NO_LIST = "no list (last 8 rows)";
-const VERSIONS = [NO_LIST, ...Object.keys(LISTS)];
+const MAJOR = process.env.EXPO_PUBLIC_MAJOR ?? "";
+const VERSIONS = [NO_LIST, ...Object.keys(LISTS).filter((name) => name.startsWith(MAJOR))];
 const ROWS: Record<string, Row> = { simple: SimpleRow, rich: RichRow };
 
 const HOLD_MS = 1600;
