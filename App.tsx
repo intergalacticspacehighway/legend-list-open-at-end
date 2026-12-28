@@ -1,204 +1,310 @@
-import { type ComponentType, useCallback, useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
-import { KeyboardProvider } from "react-native-keyboard-controller";
-import { useSharedValue } from "react-native-reanimated";
-import { KeyboardAwareLegendList as V3Keyboard } from "list-v3/keyboard";
-import { LegendList as V3 } from "list-v3/react-native";
-import { KeyboardAwareLegendList as V3FixKeyboard } from "list-v3-fix/keyboard";
-import { LegendList as V3Fix } from "list-v3-fix/react-native";
-import { KeyboardAwareLegendList as V4Keyboard } from "list-v4/keyboard";
-import { LegendList as V4 } from "list-v4/react-native";
-import { KeyboardAwareLegendList as V4FixKeyboard } from "list-v4-fix/keyboard";
-import { LegendList as V4Fix } from "list-v4-fix/react-native";
-import { type Message, MESSAGES } from "./data";
-import { RichRow, SimpleRow, TallRow } from "./rows";
+import { type ComponentRef, type ReactNode, useEffect, useRef, useState } from "react";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { LinearTransition } from "react-native-reanimated";
+import { LegendList as Main } from "list-main/react-native";
+import { AnimatedLegendList as AnimatedMain } from "list-main/reanimated";
+import { LegendList as FixAndroid } from "list-android/react-native";
+import { LegendList as FixGlide } from "list-glide/react-native";
+import { LegendList as FixIos } from "list-ios/react-native";
+import { AnimatedLegendList as AnimatedFix } from "list-rows/reanimated";
 
-type Row = ComponentType<{ item: Message }>;
+const HEADER = 107;
+type Item = { id: string; height: number; lines?: number };
+type CaseProps = { fixed: boolean; report: (result: string) => void };
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
-const LISTS = {
-  "3.10.0": { plain: V3, keyboard: V3Keyboard },
-  "3.10.0 + fix": { plain: V3Fix, keyboard: V3FixKeyboard },
-  "4.0.0-next.11": { plain: V4, keyboard: V4Keyboard },
-  "4.0.0-next.11 + fix": { plain: V4Fix, keyboard: V4FixKeyboard },
-} as const;
-type Kind = "plain" | "keyboard";
-const KINDS = (process.env.EXPO_PUBLIC_KINDS?.split(",") ?? ["plain", "keyboard"]) as Kind[];
-const COMPOSER_HEIGHT = 90;
-// Only the last rows in a plain view: what React Native needs to show this screen without a list.
-const NO_LIST = "no list (last 8 rows)";
-const MAJOR = process.env.EXPO_PUBLIC_MAJOR ?? "";
-const VERSIONS = [NO_LIST, ...Object.keys(LISTS).filter((name) => name.startsWith(MAJOR))];
-const ROWS: Record<string, Row> = { simple: SimpleRow, rich: RichRow, tall: TallRow };
-
-const HOLD_MS = Number(process.env.EXPO_PUBLIC_HOLD ?? 1600);
-const PAUSE_MS = 500;
-const ROUNDS = Number(process.env.EXPO_PUBLIC_ROUNDS ?? 5);
-
-type ChatProps = { version: string; row: Row; kind: Kind; onLoad: () => void };
-
-function Chat({ version, row: RowComponent, kind, onLoad }: ChatProps) {
-  const composerHeight = useSharedValue(COMPOSER_HEIGHT);
-  if (version === NO_LIST) {
-    return (
-      <View style={[styles.noList, kind === "keyboard" && { paddingBottom: COMPOSER_HEIGHT }]}>
-        {MESSAGES.slice(-8).map((item) => (
-          <RowComponent key={item.id} item={item} />
-        ))}
-      </View>
-    );
-  }
-  const list = {
-    style: styles.fill,
-    data: MESSAGES,
-    keyExtractor: (item: Message) => item.id,
-    renderItem: ({ item }: { item: Message }) => <RowComponent item={item} />,
-    estimatedItemSize: 150,
-    getItemType: (item: Message) => (item.id === MESSAGES[MESSAGES.length - 1].id ? "last" : "message"),
-    initialScrollAtEnd: true,
-    onLoad,
+/** Where a native view really is on the screen. The list cannot influence this. */
+function createScreen() {
+  const views = new Map<string, ComponentRef<typeof View>>();
+  const track = (id: string) => (view: ComponentRef<typeof View> | null) => {
+    if (view) views.set(id, view);
+    return () => {
+      if (views.get(id) === view) views.delete(id);
+    };
   };
-  const lists = LISTS[version as keyof typeof LISTS];
-  if (kind === "keyboard") {
-    const List = lists.keyboard as typeof V4Keyboard;
-    return <List {...list} contentInsetEndAdjustment={composerHeight} />;
-  }
-  const List = lists.plain as typeof V4;
-  return <List {...list} />;
+  const measure = (id: string) =>
+    new Promise<{ top: number; bottom: number } | undefined>((done) => {
+      const view = views.get(id);
+      if (!view) return done(undefined);
+      view.measureInWindow((_x, y, _w, height) => done({ bottom: y + height, top: y }));
+    });
+  return { measure, track };
 }
-
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
-
-export default function Root() {
+type Screen = ReturnType<typeof createScreen>;
+const useScreen = () => useState(createScreen)[0];
+const COLORS = ["#dbeafe", "#dcfce7", "#fef3c7", "#fce7f3"];
+function Row({ item, screen, last }: { item: Item; last?: boolean; screen: Screen }) {
+  const index = Number(item.id.replace(/\D/g, ""));
   return (
-    <KeyboardProvider>
-      <App />
-    </KeyboardProvider>
+    <View
+      collapsable={false}
+      ref={screen.track(item.id)}
+      style={[styles.row, { backgroundColor: COLORS[index % 4], minHeight: item.height }]}
+    >
+      <Text style={styles.rowText}>
+        {item.id} ({item.lines ? `${item.lines} lines` : `${item.height} px`})
+      </Text>
+      {Array.from({ length: item.lines ?? 0 }, (_, i) => (
+        <Text key={i} style={styles.line}>
+          reply line {i + 1}
+        </Text>
+      ))}
+      {last && <Text style={styles.last}>LAST ROW</Text>}
+    </View>
   );
 }
+/** The gap between the end of the last row and the end of the list. 0 is correct. */
+async function endGap(screen: Screen, id: string) {
+  const [list, row] = await Promise.all([screen.measure("list"), screen.measure(id)]);
+  if (!list) return "no list";
+  if (!row) return "FAIL: the last row is not mounted";
+  const gap = Math.round(row.bottom - list.bottom);
+  return Math.abs(gap) <= 1 ? "OK: the last row is at the end" : `FAIL: the last row ends ${gap} px ${gap > 0 ? "below" : "above"} the list's end`;
+}
 
-function App() {
-  const [kind, setKind] = useState<Kind>(KINDS[0]);
-  const [open, setOpen] = useState<{ version: string; row: string; kind: Kind } | null>(null);
-  const [started, setStarted] = useState(false);
-  const [log, setLog] = useState<string[]>([]);
-  const startedAt = useRef(0);
-
-  const show = useCallback(async (version: string, row: string, kind: Kind) => {
-    // The green bar is on screen before the list starts to render, so a video shows the start.
-    setStarted(true);
-    await nextFrame();
-    await nextFrame();
-    startedAt.current = performance.now();
-    setOpen({ version, row, kind });
-  }, []);
-  const close = useCallback(() => {
-    setOpen(null);
-    setStarted(false);
-  }, []);
-
-  const runAll = useCallback(async () => {
-    setLog([]);
-    for (const kind of KINDS) {
-      for (const row of process.env.EXPO_PUBLIC_ROWS?.split(",") ?? Object.keys(ROWS)) {
-        for (let round = 0; round < ROUNDS; round++) {
-          for (const version of VERSIONS) {
-            await wait(PAUSE_MS);
-            await show(version, row, kind);
-            await wait(HOLD_MS);
-            close();
-          }
-        }
-      }
-    }
-    setLog((lines) => [...lines, "DONE"]);
-  }, [close, show]);
-
+/** 1. iOS: a new chat below a translucent header must follow its first reply. */
+function NewChat({ fixed, report }: CaseProps) {
+  const List = fixed ? FixIos : Main;
+  const screen = useScreen();
+  const [data, setData] = useState<Item[]>([]);
   useEffect(() => {
-    if (!process.env.EXPO_PUBLIC_AUTORUN) return;
-    const timer = setTimeout(runAll, 2500);
-    return () => clearTimeout(timer);
-  }, [runAll]);
-
+    let live = true;
+    (async () => {
+      await wait(1000);
+      if (live) setData([{ height: 60, id: "question 0" }]);
+      await wait(700);
+      for (let lines = 1; lines <= 60 && live; lines++) {
+        setData([{ height: 60, id: "question 0" }, { height: 60, id: "reply 1", lines }]);
+        await wait(60);
+      }
+      await wait(700);
+      if (live) report(await endGap(screen, "reply 1"));
+    })();
+    return () => {
+      live = false;
+    };
+  }, [report, screen]);
   return (
-    <View style={styles.app}>
-      <View style={[styles.startBar, started && styles.startBarOn]} />
-      {open ? (
-        <View style={styles.fill}>
-          <Chat
-            version={open.version}
-            row={ROWS[open.row]}
-            kind={open.kind}
-            onLoad={() => {
-              const ms = Math.round(performance.now() - startedAt.current);
-              console.log(`onLoad ${open.kind} ${open.row} ${open.version} ${ms}`);
-              setLog((lines) => [...lines, `${open.kind} · ${open.row} · ${open.version}: onLoad ${ms} ms`]);
-            }}
-          />
-          {open.kind === "keyboard" && (
-            <View style={styles.composer}>
-              <Text>Composer</Text>
-            </View>
-          )}
-        </View>
-      ) : (
-        <View style={styles.menu}>
-          <Text style={styles.title}>Open a chat of {MESSAGES.length} rows at the end</Text>
-          <Pressable
-            style={styles.button}
-            onPress={() => setKind(kind === "plain" ? "keyboard" : "plain")}
-          >
-            <Text>List: {kind === "plain" ? "LegendList" : "KeyboardAwareLegendList"} (tap to change)</Text>
-          </Pressable>
-          {Object.keys(ROWS).map((row) => (
-            <View key={row} style={styles.group}>
-              <Text style={styles.groupTitle}>{row} rows</Text>
-              {VERSIONS.map((version) => (
-                <Pressable
-                  key={version}
-                  style={styles.button}
-                  onPress={async () => {
-                    await show(version, row, kind);
-                    await wait(HOLD_MS * 2);
-                    close();
-                  }}
-                >
-                  <Text>{version}</Text>
-                </Pressable>
-              ))}
-            </View>
-          ))}
-          <Pressable style={styles.button} onPress={runAll}>
-            <Text>Run all, {ROUNDS} rounds</Text>
-          </Pressable>
-          {log.slice(-6).map((line, i) => (
-            <Text key={i}>{line}</Text>
-          ))}
+    <View collapsable={false} ref={screen.track("list")} style={styles.fill}>
+      <List
+        alignItemsAtEnd
+        contentInset={{ bottom: 0, left: 0, right: 0, top: Platform.OS === "ios" ? HEADER : 0 }}
+        contentInsetAdjustmentBehavior="never"
+        data={data}
+        estimatedItemSize={100}
+        keyExtractor={(item) => item.id}
+        maintainScrollAtEnd
+        maintainScrollAtEndThreshold={0}
+        renderItem={({ item }) => <Row item={item} last={item.id === "reply 1"} screen={screen} />}
+        style={styles.fill}
+      />
+      {Platform.OS === "ios" && (
+        <View style={styles.header}>
+          <Text style={styles.headerText}>translucent header</Text>
         </View>
       )}
     </View>
   );
 }
 
+const HEIGHTS = [42, 73, 139, 32, 43, 4803, 126, 42, 701, 999];
+const LATE = HEIGHTS.map((height, i): Item => ({ height, id: `message ${i}` }));
+/** Keep the JS thread busy, as an app does while it renders the rest of a screen. */
+function busy(ms: number) {
+  const until = performance.now() + ms;
+  const block = () => {
+    const end = performance.now() + 150;
+    while (performance.now() < end);
+    if (performance.now() < until) setTimeout(block, 4);
+  };
+  setTimeout(block, 0);
+}
+/**
+ * 2. Android: a chat whose messages load after the list has mounted must open at its end.
+ * Watch the screen: on main it stays blank after the messages have mounted.
+ */
+function LateRows({ fixed, report }: CaseProps) {
+  const List = fixed ? FixAndroid : Main;
+  const screen = useScreen();
+  const [data, setData] = useState<Item[]>([]);
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      await wait(800);
+      if (!live) return;
+      setData(LATE);
+      busy(900);
+      await wait(2000);
+      if (live) report(await endGap(screen, "message 9"));
+    })();
+    return () => {
+      live = false;
+    };
+  }, [report, screen]);
+  return (
+    <View collapsable={false} ref={screen.track("list")} style={styles.fill}>
+      <List
+        alignItemsAtEnd
+        data={data}
+        estimatedItemSize={100}
+        initialScrollAtEnd
+        keyExtractor={(item) => item.id}
+        maintainScrollAtEnd
+        maintainVisibleContentPosition
+        renderItem={({ item }) => <Row item={item} last={item.id === "message 9"} screen={screen} />}
+        style={styles.fill}
+      />
+    </View>
+  );
+}
+
+const THREADS = Array.from({ length: 30 }, (_, i): Item => ({ height: i % 3 === 2 ? 110 : 56, id: `thread ${i + 1}` }));
+/** 3. iOS and Android: rows must keep their heights when an item is inserted above them. */
+function Insert({ fixed, report }: CaseProps) {
+  const List = fixed ? AnimatedFix : AnimatedMain;
+  const screen = useScreen();
+  const [data, setData] = useState(THREADS);
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      await wait(1500);
+      if (live) setData([{ height: 56, id: "thread 0" }, ...THREADS]);
+      await wait(2000);
+      if (!live) return;
+      const shown: (Awaited<ReturnType<typeof screen.measure>>)[] = [];
+      for (let i = 0; i < 9; i++) shown.push(await screen.measure(`thread ${i}`));
+      const wrong = shown.flatMap((row, i) => {
+        const above = shown[i - 1];
+        const gap = row && above ? Math.round(row.top - above.bottom) : 0;
+        return Math.abs(gap) > 1 ? [`thread ${i} ${gap > 0 ? `has a ${gap} px gap above it` : `covers ${-gap} px of the row above it`}`] : [];
+      });
+      report(wrong.length ? `FAIL: ${wrong.join(", ")}` : "OK: every row starts where the row above it ends");
+    })();
+    return () => {
+      live = false;
+    };
+  }, [report, screen]);
+  return (
+    <View collapsable={false} ref={screen.track("list")} style={styles.fill}>
+      <List
+        data={data}
+        estimatedItemSize={60}
+        extraData={data}
+        itemLayoutAnimation={LinearTransition}
+        keyExtractor={(item: Item) => item.id}
+        renderItem={({ item }: { item: Item }) => <Row item={item} screen={screen} />}
+        style={styles.fill}
+      />
+    </View>
+  );
+}
+
+const CHAT = Array.from({ length: 40 }, (_, i): Item => ({ height: 90, id: `message ${i}` }));
+const ADDED = 14;
+/** 4. iOS and Android: an animated scroll to the end must reach it while messages arrive. */
+function AnimatedEnd({ fixed, report }: CaseProps) {
+  const List = fixed ? FixGlide : Main;
+  const screen = useScreen();
+  const list = useRef<ComponentRef<typeof Main>>(null);
+  const [data, setData] = useState(CHAT);
+  const last = `message ${CHAT.length + ADDED - 1}`;
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      await wait(1000);
+      if (live) void list.current?.scrollToEnd({ animated: true });
+      for (let i = 0; i < ADDED && live; i++) {
+        await wait(130);
+        setData((rows) => [...rows, { height: 90, id: `message ${rows.length}` }]);
+      }
+      await wait(2500);
+      if (live) report(await endGap(screen, last));
+    })();
+    return () => {
+      live = false;
+    };
+  }, [last, report, screen]);
+  return (
+    <View collapsable={false} ref={screen.track("list")} style={styles.fill}>
+      <List
+        data={data}
+        estimatedItemSize={90}
+        keyExtractor={(item) => item.id}
+        maintainScrollAtEnd
+        ref={list as never}
+        renderItem={({ item }) => <Row item={item} last={item.id === last} screen={screen} />}
+        style={styles.fill}
+      />
+    </View>
+  );
+}
+
+const CASES: { name: string; run: (props: CaseProps) => ReactNode }[] = [
+  { name: "1. New chat below a header (iOS)", run: NewChat },
+  { name: "2. Messages load late (Android)", run: LateRows },
+  { name: "3. Insert with itemLayoutAnimation", run: Insert },
+  { name: "4. Animated scroll to a growing end", run: AnimatedEnd },
+];
+
+export default function App() {
+  const [open, setOpen] = useState<{ fixed: boolean; index: number }>();
+  const [result, setResult] = useState("");
+  const show = (index: number, fixed: boolean) => {
+    setResult("");
+    setOpen({ fixed, index });
+  };
+  if (!open)
+    return (
+      <View style={styles.menu}>
+        <Text style={styles.title}>LegendList v4 fixes</Text>
+        {CASES.map(({ name }, index) => (
+          <View key={name} style={styles.choice}>
+            <Text style={styles.name}>{name}</Text>
+            <View style={styles.buttons}>
+              <Pressable accessibilityLabel={`Case ${index + 1} main`} onPress={() => show(index, false)} style={styles.button}>
+                <Text>main</Text>
+              </Pressable>
+              <Pressable accessibilityLabel={`Case ${index + 1} fix`} onPress={() => show(index, true)} style={styles.button}>
+                <Text>this fix</Text>
+              </Pressable>
+            </View>
+          </View>
+        ))}
+      </View>
+    );
+  const Case = CASES[open.index].run;
+  return (
+    <View style={styles.fill}>
+      <Case fixed={open.fixed} key={`${open.index}${open.fixed}`} report={setResult} />
+      <View style={styles.footer}>
+        <Pressable accessibilityLabel="Back" onPress={() => setOpen(undefined)}>
+          <Text style={styles.version}>{open.fixed ? "WITH THE FIX" : "MAIN b21366c6"} (tap to go back)</Text>
+        </Pressable>
+        <Text accessibilityLabel={`Result ${result}`} style={[styles.result, result.startsWith("FAIL") && styles.fail, result.startsWith("OK") && styles.ok]}>
+          {result || "running…"}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
-  app: { flex: 1, backgroundColor: "#fff", paddingTop: 60, paddingBottom: 30 },
-  fill: { flex: 1 },
-  noList: { flex: 1, overflow: "hidden", justifyContent: "flex-end" },
-  composer: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
-    height: COMPOSER_HEIGHT,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "#ffd8a8",
-  },
-  startBar: { height: 12, backgroundColor: "#fff" },
-  startBarOn: { backgroundColor: "#00ff00" },
-  menu: { flex: 1, padding: 16 },
-  title: { fontSize: 17, fontWeight: "600" },
-  group: { marginTop: 12 },
-  groupTitle: { fontWeight: "600", marginBottom: 4 },
-  button: { padding: 9, backgroundColor: "#eef", borderRadius: 8, marginBottom: 6 },
+  button: { alignItems: "center", backgroundColor: "#e5e7eb", borderRadius: 8, flex: 1, padding: 14 },
+  buttons: { flexDirection: "row", gap: 10 },
+  choice: { gap: 8 },
+  fail: { color: "#dc2626" },
+  fill: { backgroundColor: "#fff", flex: 1 },
+  footer: { backgroundColor: "#111827", gap: 4, minHeight: 100, padding: 12, paddingBottom: 34 },
+  header: { backgroundColor: "#ffffffcc", height: HEADER, justifyContent: "flex-end", left: 0, padding: 12, position: "absolute", right: 0, top: 0 },
+  headerText: { fontSize: 16, fontWeight: "600", textAlign: "center" },
+  last: { backgroundColor: "#7c3aed", bottom: 0, color: "#fff", fontWeight: "700", padding: 4, position: "absolute", right: 0 },
+  line: { fontSize: 14, height: 20 },
+  menu: { flex: 1, gap: 18, padding: 20, paddingTop: 80 },
+  name: { fontSize: 15 },
+  ok: { color: "#22c55e" },
+  result: { color: "#fff", fontSize: 15, fontWeight: "600" },
+  row: { borderBottomColor: "#9ca3af", borderBottomWidth: 1, padding: 10 },
+  rowText: { fontSize: 15, fontWeight: "600" },
+  title: { fontSize: 22, fontWeight: "700" },
+  version: { color: "#fff", fontSize: 13 },
 });
