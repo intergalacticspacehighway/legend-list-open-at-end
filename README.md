@@ -1,6 +1,6 @@
 # LegendList v4 fixes: before and after
 
-This branch shows five native defects of LegendList v4 (`main` at `b21366c6`) and their fixes. The script in `web/` shows one more, in a browser. Each case has two buttons: **main** and **this fix**. The app measures the native views and prints `OK` or `FAIL` at the bottom of the screen.
+This branch shows five native defects of LegendList v4 (`main` at `b21366c6`) and their fixes. The scripts in `web/` show two more, in a browser. Each case has two buttons: **main** and **this fix**. The app measures the native views and prints `OK` or `FAIL` at the bottom of the screen.
 
 | Case | Platform | `main` | With the fix |
 | --- | --- | --- | --- |
@@ -70,3 +70,9 @@ Case 5, before the send, then `main`, then the fix:
 Run `web/paged-jump.mjs` from `example-web/tests/` in a checkout of `legend-list`. The first lines of the script tell you how. On `main`, a jump loads all 30 pages of the test. With `fix/v4-web-jump-end`, it loads one more page and keeps its position.
 
 ![A jump to the end of a paged list](media/web-paged-jump.png)
+
+## Web: a reply that arrives above a typing row
+
+Run `web/typing-slide.mjs` from `example-web/tests/` in a checkout of `legend-list`. The first lines of the script tell you how. On `main`, the list jumps 160 px in one frame. With `fix/v4-web-follow-slide`, it slides.
+
+![A reply above a typing row, five times slower than real time](media/web-typing-slide.gif)
