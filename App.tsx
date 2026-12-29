@@ -1,11 +1,14 @@
 import { type ComponentRef, type ReactNode, useEffect, useRef, useState } from "react";
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
-import { LinearTransition } from "react-native-reanimated";
+import { Keyboard, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { KeyboardProvider, KeyboardStickyView } from "react-native-keyboard-controller";
+import { LinearTransition, useSharedValue } from "react-native-reanimated";
 import { LegendList as Main } from "list-main/react-native";
 import { AnimatedLegendList as AnimatedMain } from "list-main/reanimated";
+import { KeyboardAwareLegendList as KeyboardMain } from "list-main/keyboard";
 import { LegendList as FixAndroid } from "list-android/react-native";
 import { LegendList as FixGlide } from "list-glide/react-native";
 import { LegendList as FixIos } from "list-ios/react-native";
+import { KeyboardAwareLegendList as KeyboardFix } from "list-keyboard/keyboard";
 import { AnimatedLegendList as AnimatedFix } from "list-rows/reanimated";
 
 const HEADER = 107;
@@ -54,11 +57,11 @@ function Row({ item, screen, last }: { item: Item; last?: boolean; screen: Scree
   );
 }
 /** The gap between the end of the last row and the end of the list. 0 is correct. */
-async function endGap(screen: Screen, id: string) {
+async function endGap(screen: Screen, id: string, covered = 0) {
   const [list, row] = await Promise.all([screen.measure("list"), screen.measure(id)]);
   if (!list) return "no list";
   if (!row) return "FAIL: the last row is not mounted";
-  const gap = Math.round(row.bottom - list.bottom);
+  const gap = Math.round(row.bottom - list.bottom + covered);
   return Math.abs(gap) <= 1 ? "OK: the last row is at the end" : `FAIL: the last row ends ${gap} px ${gap > 0 ? "below" : "above"} the list's end`;
 }
 
@@ -239,14 +242,84 @@ function AnimatedEnd({ fixed, report }: CaseProps) {
   );
 }
 
+const COMPOSER = 90;
+const FOOTER = 100;
+const WORK = Array.from({ length: 30 }, (_, i): Item => ({ height: 90, id: `message ${i}` }));
+/**
+ * 5. Android: a chat must stay at its end when you send a message with the keyboard open.
+ * The send closes the keyboard, folds the last answer, and starts a reply. The JS thread is busy.
+ */
+function SendWithKeyboard({ fixed, report }: CaseProps) {
+  const List = fixed ? KeyboardFix : KeyboardMain;
+  const screen = useScreen();
+  const inset = useSharedValue(COMPOSER);
+  const input = useRef<ComponentRef<typeof TextInput>>(null);
+  const [data, setData] = useState(WORK);
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      await wait(1200);
+      input.current?.focus();
+      await wait(2000);
+      if (!live) return;
+      Keyboard.dismiss();
+      const sent = [...WORK, { height: 60, id: "message 30" }];
+      setData(sent);
+      busy(1200);
+      await wait(200);
+      // The rows of the last answer fold into one row.
+      const folded = [...sent.slice(0, 18), { height: 40, id: "message 29" }, sent[30]];
+      for (let lines = 1; lines <= 30 && live; lines++) {
+        setData([...folded, { height: 60, id: "reply 31", lines }]);
+        await wait(60);
+      }
+      await wait(1500);
+      if (live) report(await endGap(screen, "reply 31", COMPOSER));
+    })();
+    return () => {
+      live = false;
+    };
+  }, [report, screen]);
+  return (
+    <View collapsable={false} ref={screen.track("list")} style={styles.fill}>
+      <List
+        alignItemsAtEnd
+        contentInsetEndAdjustment={inset}
+        data={data}
+        estimatedItemSize={90}
+        initialScrollAtEnd
+        keyExtractor={(item: Item) => item.id}
+        keyboardOffset={FOOTER}
+        maintainScrollAtEnd
+        maintainScrollAtEndThreshold={0}
+        maintainVisibleContentPosition
+        renderItem={({ item }: { item: Item }) => <Row item={item} last={item.id === "reply 31"} screen={screen} />}
+        style={styles.fill}
+      />
+      <KeyboardStickyView offset={{ closed: 0, opened: FOOTER }} style={styles.composer}>
+        <TextInput placeholder="composer" ref={input} style={styles.input} />
+      </KeyboardStickyView>
+    </View>
+  );
+}
+
 const CASES: { name: string; run: (props: CaseProps) => ReactNode }[] = [
   { name: "1. New chat below a header (iOS)", run: NewChat },
   { name: "2. Messages load late (Android)", run: LateRows },
   { name: "3. Insert with itemLayoutAnimation", run: Insert },
   { name: "4. Animated scroll to a growing end", run: AnimatedEnd },
+  { name: "5. Send with the keyboard open (Android)", run: SendWithKeyboard },
 ];
 
 export default function App() {
+  return (
+    <KeyboardProvider>
+      <Cases />
+    </KeyboardProvider>
+  );
+}
+
+function Cases() {
   const [open, setOpen] = useState<{ fixed: boolean; index: number }>();
   const [result, setResult] = useState("");
   const show = (index: number, fixed: boolean) => {
@@ -292,14 +365,16 @@ const styles = StyleSheet.create({
   button: { alignItems: "center", backgroundColor: "#e5e7eb", borderRadius: 8, flex: 1, padding: 14 },
   buttons: { flexDirection: "row", gap: 10 },
   choice: { gap: 8 },
+  composer: { backgroundColor: "#ffedd5", bottom: 0, height: COMPOSER, justifyContent: "center", left: 0, padding: 12, position: "absolute", right: 0 },
   fail: { color: "#dc2626" },
   fill: { backgroundColor: "#fff", flex: 1 },
-  footer: { backgroundColor: "#111827", gap: 4, minHeight: 100, padding: 12, paddingBottom: 34 },
+  footer: { backgroundColor: "#111827", gap: 4, minHeight: FOOTER, padding: 12, paddingBottom: 34 },
   header: { backgroundColor: "#ffffffcc", height: HEADER, justifyContent: "flex-end", left: 0, padding: 12, position: "absolute", right: 0, top: 0 },
   headerText: { fontSize: 16, fontWeight: "600", textAlign: "center" },
+  input: { backgroundColor: "#fff", borderRadius: 8, padding: 12 },
   last: { backgroundColor: "#7c3aed", bottom: 0, color: "#fff", fontWeight: "700", padding: 4, position: "absolute", right: 0 },
   line: { fontSize: 14, height: 20 },
-  menu: { flex: 1, gap: 18, padding: 20, paddingTop: 80 },
+  menu: { flex: 1, gap: 12, padding: 20, paddingTop: 50 },
   name: { fontSize: 15 },
   ok: { color: "#22c55e" },
   result: { color: "#fff", fontSize: 15, fontWeight: "600" },

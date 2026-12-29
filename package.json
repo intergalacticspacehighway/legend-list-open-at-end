@@ -8,6 +8,7 @@
     "list-android": "file:vendor/list-android.tgz",
     "list-glide": "file:vendor/list-glide.tgz",
     "list-ios": "file:vendor/list-ios.tgz",
+    "list-keyboard": "file:vendor/list-keyboard.tgz",
     "list-main": "file:vendor/list-main.tgz",
     "list-rows": "file:vendor/list-rows.tgz",
     "react": "19.3.0",
